@@ -13,7 +13,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Loader2, Phone, Search } from "lucide-react";
+import { Loader2, MessageCircle, Phone, Search, Send } from "lucide-react";
 import { Badge, Button, Notice, PageHeader } from "@/components/ui";
 import { LeadDrawer } from "@/components/LeadDrawer";
 import { SITE_INFO, STATUSES, STATUS_INFO, type Lead, type LeadStatus } from "@/lib/types";
@@ -27,19 +27,33 @@ const COLUMN_ACCENT: Record<LeadStatus, string> = {
   descartado: "bg-danger/60",
 };
 
+export interface Uso {
+  usadas: number;
+  limite: number;
+  restantes: number;
+  modo: "meta" | "simulador";
+}
+
+export interface ResultadoAbordagem {
+  enviados: number;
+  pulados: { nome: string; motivo: string }[];
+}
+
 export default function Quadro() {
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [uso, setUso] = useState<Uso | null>(null);
+  const [resultado, setResultado] = useState<ResultadoAbordagem | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
   );
 
-  useEffect(() => {
+  const load = useCallback(() => {
     fetch("/api/leads")
       .then(async (r) => {
         const data = await r.json();
@@ -47,9 +61,37 @@ export default function Quadro() {
         setLeads(data.leads);
       })
       .catch((e: Error) => setError(e.message));
+    fetch("/api/whatsapp/uso")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setUso(d))
+      .catch(() => {});
   }, []);
 
-  const patch = useCallback(async (id: string, changes: Partial<Pick<Lead, "status" | "notes">>) => {
+  useEffect(() => {
+    load();
+    // Respostas de clientes movem os cards sozinhas; recarrega de tempos em tempos.
+    const t = setInterval(load, 20000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const abordar = useCallback(
+    async (ids: string[]) => {
+      setError("");
+      setResultado(null);
+      const res = await fetch("/api/leads/abordar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      const data = await res.json();
+      if (!res.ok) setError(data.error);
+      else setResultado(data);
+      load();
+    },
+    [load],
+  );
+
+  const patch = useCallback(async (id: string, changes: Partial<Pick<Lead, "status" | "notes" | "phone">>) => {
     let previous: Lead[] | null = null;
     setLeads((ls) => {
       previous = ls;
@@ -115,9 +157,50 @@ export default function Quadro() {
         )}
       </PageHeader>
 
+      {uso && !!leads?.length && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+          <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5">
+            <Send className="h-4 w-4 text-brand" />
+            Hoje: <strong>{uso.usadas}</strong> de {uso.limite} abordagens
+          </span>
+          {uso.modo === "simulador" && (
+            <span className="rounded-full bg-warn-soft px-3 py-1.5 text-warn">
+              Modo simulador: nenhuma mensagem sai de verdade
+            </span>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="mb-4">
           <Notice tone="red">{error}</Notice>
+        </div>
+      )}
+
+      {resultado && (
+        <div className="mb-4">
+          <Notice tone="blue">
+            {resultado.enviados > 0 ? (
+              <>
+                {resultado.enviados} {resultado.enviados === 1 ? "mensagem enviada" : "mensagens enviadas"}.{" "}
+                <Link href="/conversas" className="font-semibold underline">
+                  Ver conversas
+                </Link>
+              </>
+            ) : (
+              "Nenhuma mensagem enviada."
+            )}
+            {resultado.pulados.length > 0 && (
+              <span className="mt-1 block">
+                Pulei {resultado.pulados.length}:{" "}
+                {resultado.pulados
+                  .slice(0, 4)
+                  .map((p) => `${p.nome} (${p.motivo})`)
+                  .join(", ")}
+                {resultado.pulados.length > 4 ? "..." : ""}
+              </span>
+            )}
+          </Notice>
         </div>
       )}
 
@@ -154,6 +237,8 @@ export default function Quadro() {
                 leads={shown.filter((l) => l.status === s)}
                 onOpen={setOpenId}
                 dragId={dragId}
+                onAbordarTodos={s === "novo" ? abordar : undefined}
+                restantes={uso?.restantes ?? 0}
               />
             ))}
           </div>
@@ -167,7 +252,13 @@ export default function Quadro() {
           onClose={() => setOpenId(null)}
           onStatus={(status) => patch(open.id, { status })}
           onNotes={(notes) => patch(open.id, { notes })}
+          onPhone={async (phone) => {
+            await patch(open.id, { phone });
+            load(); // recalcula WhatsApp e celular/fixo no servidor
+          }}
           onDelete={() => remove(open.id)}
+          onAbordar={() => abordar([open.id])}
+          restantes={uso?.restantes ?? 0}
         />
       )}
     </div>
@@ -179,14 +270,25 @@ function Column({
   leads,
   onOpen,
   dragId,
+  onAbordarTodos,
+  restantes,
 }: {
   status: LeadStatus;
   leads: Lead[];
   onOpen: (id: string) => void;
   dragId: string | null;
+  onAbordarTodos?: (ids: string[]) => Promise<void>;
+  restantes: number;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   const info = STATUS_INFO[status];
+  const [confirmar, setConfirmar] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  // Celulares primeiro: fixo tem menos chance de ter WhatsApp.
+  const prontos = leads
+    .filter((l) => l.whatsapp && !l.opted_out)
+    .sort((a, b) => Number(b.is_mobile) - Number(a.is_mobile));
+  const vaiEnviar = Math.min(prontos.length, restantes);
   return (
     <section
       ref={setNodeRef}
@@ -201,6 +303,40 @@ function Column({
           <span className="ml-auto rounded-full bg-surface px-2 text-xs font-semibold text-muted">{leads.length}</span>
         </div>
         <p className="mt-0.5 text-xs text-muted">{info.hint}</p>
+        {onAbordarTodos && prontos.length > 0 && (
+          <div className="mt-3">
+            {!confirmar ? (
+              <Button className="w-full" onClick={() => setConfirmar(true)} disabled={restantes === 0}>
+                <Send className="h-4 w-4" />
+                {restantes === 0 ? "Limite de hoje atingido" : `Abordar ${vaiEnviar} pelo WhatsApp`}
+              </Button>
+            ) : (
+              <div className="rounded-xl bg-surface p-3 text-sm shadow-sm">
+                <p>
+                  Enviar a primeira mensagem para <strong>{vaiEnviar}</strong>{" "}
+                  {vaiEnviar === 1 ? "negócio" : "negócios"}?
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <Button variant="secondary" className="flex-1" onClick={() => setConfirmar(false)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    className="flex-1"
+                    disabled={enviando}
+                    onClick={async () => {
+                      setEnviando(true);
+                      await onAbordarTodos(prontos.slice(0, vaiEnviar).map((l) => l.id));
+                      setEnviando(false);
+                      setConfirmar(false);
+                    }}
+                  >
+                    {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Enviar"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </header>
       <div className="flex min-h-24 flex-col gap-2">
         {leads.map((l) => (
@@ -254,6 +390,12 @@ function Card({ lead, overlay }: { lead: Lead; overlay?: boolean }) {
             <Phone className="h-3 w-3" /> {lead.is_mobile ? "Celular" : "Fixo"}
           </Badge>
         )}
+        {lead.unread > 0 && (
+          <Badge tone="red">
+            <MessageCircle className="h-3 w-3" /> Mensagem nova
+          </Badge>
+        )}
+        {lead.opted_out && <Badge tone="red">Não quer contato</Badge>}
         {lead.notes && <Badge tone="blue">Tem anotação</Badge>}
       </div>
     </article>
