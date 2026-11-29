@@ -32,8 +32,26 @@ export interface Lead extends PlaceResult {
   city: string;
   status: LeadStatus;
   notes: string;
+  opted_out: boolean;
+  unread: number;
+  last_message_at: string | null;
+  last_inbound_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type MessageStatus = "sent" | "delivered" | "read" | "failed" | "received";
+
+export interface Message {
+  id: string;
+  lead_id: string;
+  direction: "in" | "out";
+  kind: "template" | "text";
+  body: string;
+  wa_message_id: string | null;
+  status: MessageStatus;
+  error: string | null;
+  created_at: string;
 }
 
 export const STATUS_INFO: Record<LeadStatus, { label: string; hint: string }> = {

@@ -4,7 +4,10 @@ import { AUTH_COOKIE, authToken } from "@/lib/auth";
 export async function middleware(req: NextRequest) {
   const senha = process.env.PAINEL_SENHA;
   const { pathname } = req.nextUrl;
-  if (pathname.startsWith("/entrar") || pathname.startsWith("/api/login")) return NextResponse.next();
+  // A Meta chama o webhook sem senha; ele se protege pela assinatura (veja a rota).
+  if (pathname.startsWith("/entrar") || pathname.startsWith("/api/login") || pathname.startsWith("/api/whatsapp/webhook")) {
+    return NextResponse.next();
+  }
 
   // Sem senha configurada: liberado só fora da Vercel (no seu computador).
   if (!senha) {

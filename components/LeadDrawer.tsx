@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, MapPin, MessageCircle, Phone, Star, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import { ExternalLink, Loader2, MapPin, MessageCircle, Phone, Send, Star, Trash2, X } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
 import { primeiraMensagem } from "@/lib/config";
 import { SITE_INFO, STATUSES, STATUS_INFO, type Lead, type LeadStatus } from "@/lib/types";
@@ -11,14 +12,23 @@ export function LeadDrawer({
   onClose,
   onStatus,
   onNotes,
+  onPhone,
   onDelete,
+  onAbordar,
+  restantes,
 }: {
   lead: Lead;
   onClose: () => void;
   onStatus: (s: LeadStatus) => void;
   onNotes: (n: string) => void;
+  onPhone: (p: string) => void;
   onDelete: () => void;
+  onAbordar: () => Promise<void>;
+  restantes: number;
 }) {
+  const [abordando, setAbordando] = useState(false);
+  const [editPhone, setEditPhone] = useState(false);
+  const [phone, setPhone] = useState(lead.phone ?? "");
   const [notes, setNotes] = useState(lead.notes);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -65,19 +75,49 @@ export function LeadDrawer({
 
         <div className="flex-1 space-y-6 px-5 py-5">
           <div className="grid gap-2">
-            {waLink ? (
-              <a href={waLink} target="_blank" rel="noreferrer">
-                <Button size="lg" className="w-full">
-                  <MessageCircle className="h-5 w-5" /> Chamar no WhatsApp
-                </Button>
-              </a>
-            ) : (
-              <p className="rounded-xl bg-bg p-3 text-sm text-muted">Sem telefone para WhatsApp.</p>
-            )}
-            {waLink && (
-              <p className="text-xs text-muted">
-                Abre o WhatsApp com uma primeira mensagem pronta. {!lead.is_mobile && "Atenção: este número parece fixo e pode não ter WhatsApp."}
+            {lead.opted_out ? (
+              <p className="rounded-xl bg-danger-soft p-3 text-sm text-danger">
+                Este contato pediu para não receber mensagens. O painel não vai mais enviar nada para ele.
               </p>
+            ) : lead.status === "novo" && lead.whatsapp ? (
+              <>
+                <Button
+                  size="lg"
+                  className="w-full"
+                  disabled={abordando || restantes === 0}
+                  onClick={async () => {
+                    setAbordando(true);
+                    await onAbordar();
+                    setAbordando(false);
+                  }}
+                >
+                  {abordando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
+                  {restantes === 0 ? "Limite de hoje atingido" : "Abordar pelo WhatsApp"}
+                </Button>
+                <p className="text-xs text-muted">
+                  Envia a primeira mensagem aprovada e move o card para Abordado.
+                  {!lead.is_mobile && " Atenção: este número parece fixo e pode não ter WhatsApp."}
+                </p>
+              </>
+            ) : !lead.whatsapp ? (
+              <p className="rounded-xl bg-bg p-3 text-sm text-muted">Sem telefone para WhatsApp.</p>
+            ) : null}
+
+            {lead.last_message_at && (
+              <Link href={`/conversas?lead=${lead.id}`}>
+                <Button size="lg" variant={lead.status === "novo" ? "secondary" : "primary"} className="w-full">
+                  <MessageCircle className="h-5 w-5" /> Ver conversa
+                  {lead.unread > 0 && (
+                    <span className="rounded-full bg-danger px-1.5 text-xs text-white">{lead.unread}</span>
+                  )}
+                </Button>
+              </Link>
+            )}
+
+            {waLink && !lead.opted_out && (
+              <a href={waLink} target="_blank" rel="noreferrer" className="text-center text-xs text-muted underline hover:text-ink">
+                Ou abrir no meu WhatsApp e mandar na mão
+              </a>
             )}
           </div>
 
@@ -111,10 +151,39 @@ export function LeadDrawer({
                 </Badge>
               )}
             </div>
-            {lead.phone && (
-              <a href={`tel:${lead.phone.replace(/\D/g, "")}`} className="flex items-center gap-2 rounded-lg py-1 hover:text-brand">
-                <Phone className="h-4 w-4 text-muted" /> {lead.phone} {lead.is_mobile ? "(celular)" : "(fixo)"}
-              </a>
+            {editPhone ? (
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onPhone(phone);
+                  setEditPhone(false);
+                }}
+              >
+                <input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  autoFocus
+                  placeholder="(11) 98765-4321"
+                  aria-label="Telefone"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 outline-none focus:border-brand"
+                />
+                <Button type="submit">Salvar</Button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-2 py-1">
+                <Phone className="h-4 w-4 text-muted" />
+                {lead.phone ? (
+                  <a href={`tel:${lead.phone.replace(/\D/g, "")}`} className="hover:text-brand">
+                    {lead.phone} {lead.is_mobile ? "(celular)" : "(fixo)"}
+                  </a>
+                ) : (
+                  <span className="text-muted">Sem telefone</span>
+                )}
+                <button onClick={() => setEditPhone(true)} className="ml-auto text-xs text-muted underline hover:text-ink">
+                  Editar
+                </button>
+              </div>
             )}
             {lead.address && (
               <a href={mapsLink} target="_blank" rel="noreferrer" className="flex items-start gap-2 rounded-lg py-1 hover:text-brand">
