@@ -46,6 +46,7 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
+        <span className="mb-2 block h-1 w-10 rounded-full bg-brand" aria-hidden />
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
         <p className="mt-1 text-muted">{subtitle}</p>
       </div>

@@ -1,5 +1,11 @@
 import { createHmac, timingSafeEqual } from "crypto";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { agenteResponder } from "@/lib/agente";
+import { ehODono, registrarMensagemDoDono } from "@/lib/aviso";
+import { getConfig } from "@/lib/settings";
+
+// Dá tempo para o agente de IA responder depois da mensagem chegar.
+export const maxDuration = 60;
 import { receber } from "@/lib/conversa";
 import { updateMessageStatus } from "@/lib/store";
 import type { MessageStatus } from "@/lib/types";
@@ -58,13 +64,21 @@ export async function POST(req: Request) {
   }
 
   try {
+    const dono = (await getConfig()).aviso_whatsapp;
     for (const entry of body.entry ?? []) {
       for (const change of entry.changes ?? []) {
         const v = change.value ?? {};
         for (const m of v.messages ?? []) {
           const texto =
             m.text?.body ?? m.button?.text ?? `[${m.type === "audio" ? "áudio" : m.type === "image" ? "imagem" : m.type}]`;
-          await receber({ from: m.from, body: texto, waMessageId: m.id });
+          // Mensagem do seu próprio celular: não é cliente. Só abre a janela de 24h dos avisos.
+          if (ehODono(m.from, dono)) {
+            await registrarMensagemDoDono();
+            continue;
+          }
+          const msg = await receber({ from: m.from, body: texto, waMessageId: m.id });
+          // O agente de IA responde depois que a Meta recebe o "ok" (ela não espera a IA pensar).
+          if (msg) after(() => agenteResponder(msg.lead_id, msg.id));
         }
         for (const s of v.statuses ?? []) {
           if (!STATUS_OK.has(s.status)) continue;

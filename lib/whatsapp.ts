@@ -55,6 +55,25 @@ export async function sendTemplate(to: string, businessName: string): Promise<Se
   });
 }
 
+/** Modelo aprovado com variáveis {{1}}, {{2}}... A Meta não aceita quebra de linha nas variáveis. */
+export async function sendModelo(to: string, name: string, variaveis: string[]): Promise<SendResult> {
+  if (whatsappMode() === "simulador") return { waMessageId: `sim-${randomUUID()}` };
+  return call({
+    to,
+    type: "template",
+    template: {
+      name,
+      language: { code: process.env.WHATSAPP_TEMPLATE_LANG || "pt_BR" },
+      components: [
+        {
+          type: "body",
+          parameters: variaveis.map((v) => ({ type: "text", text: v.replace(/\s+/g, " ").trim().slice(0, 900) || "-" })),
+        },
+      ],
+    },
+  });
+}
+
 /** Texto livre: só funciona até 24h depois da última mensagem do cliente (regra da Meta). */
 export async function sendText(to: string, body: string): Promise<SendResult> {
   if (whatsappMode() === "simulador") return { waMessageId: `sim-${randomUUID()}` };

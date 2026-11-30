@@ -27,6 +27,10 @@ alter table leads add column if not exists unread integer not null default 0;
 alter table leads add column if not exists last_message_at timestamptz;
 alter table leads add column if not exists last_inbound_at timestamptz;
 
+-- Início (dashboard): valor do contrato e data do fechamento
+alter table leads add column if not exists deal_value numeric(10, 2);
+alter table leads add column if not exists closed_at timestamptz;
+
 create index if not exists leads_status_idx on leads (status);
 
 create table if not exists messages (
@@ -48,3 +52,29 @@ create index if not exists messages_out_day_idx on messages (direction, kind, cr
 -- Ativar RLS sem políticas bloqueia qualquer acesso direto com a chave pública.
 alter table leads enable row level security;
 alter table messages enable row level security;
+
+-- Parte 3: agente de IA
+alter table leads add column if not exists agente_pausado boolean not null default false;
+alter table leads add column if not exists agente_resumo text;
+alter table messages add column if not exists ia boolean not null default false;
+
+-- Parte 4: fila de abordagens automáticas
+alter table leads add column if not exists na_fila_em timestamptz;
+
+-- Parte 5: follow-up automático
+alter table leads add column if not exists followups integer not null default 0;
+alter table leads add column if not exists ultimo_followup_em timestamptz;
+alter table messages add column if not exists followup boolean not null default false;
+
+-- Planos: assinatura ou pagamento inteiro
+alter table leads add column if not exists plano text;
+alter table leads add column if not exists pagamento text;
+alter table leads add column if not exists valor_mensal numeric(10, 2);
+
+-- Tela de Configurações: uma linha com tudo em JSON
+create table if not exists settings (
+  id text primary key,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table settings enable row level security;

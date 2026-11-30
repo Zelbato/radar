@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #f6f5f1;
+  --color-bg: #f1f7f3;
   --color-surface: #ffffff;
-  --color-ink: #1c1d1a;
-  --color-muted: #6b6c66;
-  --color-line: #e4e2da;
+  --color-ink: #14201a;
+  --color-muted: #5d6b63;
+  --color-line: #dbe7df;
   --color-brand: #157347;
   --color-brand-strong: #0f5c38;
-  --color-brand-soft: #e3f3ea;
+  --color-brand-soft: #e1f2e8;
   --color-warn: #a35b00;
   --color-warn-soft: #fdf0dc;
   --color-danger: #b42318;
@@ -32,4 +32,64 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
+}
+
+@layer components {
+/* Skeleton: bloco cinza-esverdeado com um brilho passando, enquanto a página carrega. */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: #e2ece6;
+  border-radius: 0.5rem;
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.6), transparent);
+  animation: skeleton-brilho 1.4s ease-in-out infinite;
+}
+@keyframes skeleton-brilho {
+  100% {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after {
+    animation: none;
+  }
+}
+}
+
+/* Cartão de aviso "cliente quer fechar" entrando de baixo */
+@keyframes aviso-entra {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+.aviso-entra {
+  animation: aviso-entra 0.25s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aviso-entra {
+    animation: none;
+  }
+}
+
+/* Ficha da empresa entrando pela direita */
+@keyframes ficha-entra {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+.ficha-entra {
+  animation: ficha-entra 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ficha-entra {
+    animation: none;
+  }
 }

@@ -5,7 +5,13 @@ export async function middleware(req: NextRequest) {
   const senha = process.env.PAINEL_SENHA;
   const { pathname } = req.nextUrl;
   // A Meta chama o webhook sem senha; ele se protege pela assinatura (veja a rota).
-  if (pathname.startsWith("/entrar") || pathname.startsWith("/api/login") || pathname.startsWith("/api/whatsapp/webhook")) {
+  // O cron das abordagens automáticas se protege pelo CRON_SECRET.
+  if (
+    pathname.startsWith("/entrar") ||
+    pathname.startsWith("/api/login") ||
+    pathname.startsWith("/api/whatsapp/webhook") ||
+    pathname.startsWith("/api/agenda/cron")
+  ) {
     return NextResponse.next();
   }
 

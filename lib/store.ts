@@ -51,6 +51,16 @@ function withDefaults(l: Lead): Lead {
     unread: l.unread ?? 0,
     last_message_at: l.last_message_at ?? null,
     last_inbound_at: l.last_inbound_at ?? null,
+    deal_value: l.deal_value ?? null,
+    closed_at: l.closed_at ?? null,
+    plano: l.plano ?? null,
+    pagamento: l.pagamento ?? null,
+    valor_mensal: l.valor_mensal ?? null,
+    agente_pausado: l.agente_pausado ?? false,
+    agente_resumo: l.agente_resumo ?? null,
+    na_fila_em: l.na_fila_em ?? null,
+    followups: l.followups ?? 0,
+    ultimo_followup_em: l.ultimo_followup_em ?? null,
   };
 }
 
@@ -63,7 +73,7 @@ export async function listLeads(): Promise<Lead[]> {
   if (db) {
     const { data, error } = await db.from("leads").select("*").order("updated_at", { ascending: false });
     if (error) throw new Error(error.message);
-    return data as Lead[];
+    return (data as Lead[]).map(withDefaults);
   }
   const leads = await readLeads();
   return leads.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
@@ -74,7 +84,7 @@ export async function getLead(id: string): Promise<Lead | null> {
   if (db) {
     const { data, error } = await db.from("leads").select("*").eq("id", id).maybeSingle();
     if (error) throw new Error(error.message);
-    return data as Lead | null;
+    return data ? withDefaults(data as Lead) : null;
   }
   return (await readLeads()).find((l) => l.id === id) ?? null;
 }
@@ -124,14 +134,21 @@ export async function savedPlaceIds(): Promise<Set<string>> {
 }
 
 /** Adiciona ao quadro como "novo". Ignora quem já está salvo. Retorna quantos entraram. */
-export async function addLeads(items: PlaceResult[], niche: string, city: string): Promise<number> {
+export async function addLeads(
+  items: (PlaceResult & { niche?: string })[],
+  niche: string,
+  city: string,
+  opts: { naFila?: boolean } = {},
+): Promise<number> {
   const now = new Date().toISOString();
   const rows = items.map((p) => ({
     ...p,
-    niche,
+    // Busca com vários tipos de negócio: cada resultado traz o seu.
+    niche: p.niche || niche,
     city,
     status: "novo" as LeadStatus,
     notes: "",
+    na_fila_em: opts.naFila && p.whatsapp ? now : null,
   }));
 
   const db = supabase();
@@ -153,10 +170,48 @@ export async function addLeads(items: PlaceResult[], niche: string, city: string
   return fresh.length;
 }
 
+/** Um cliente cadastrado na mão (indicação, Instagram...). Devolve o lead criado. */
+export async function addLead(
+  item: PlaceResult,
+  niche: string,
+  city: string,
+  extra: { notes: string; na_fila_em: string | null },
+): Promise<Lead> {
+  const row = { ...item, niche, city, status: "novo" as LeadStatus, ...extra };
+  const db = supabase();
+  if (db) {
+    const { data, error } = await db.from("leads").insert(row).select("*").single();
+    if (error) throw new Error(error.message);
+    return withDefaults(data as Lead);
+  }
+  const now = new Date().toISOString();
+  const lead = withDefaults({ ...row, id: randomUUID(), created_at: now, updated_at: now } as Lead);
+  await writeJson(LEADS_FILE, [...(await readLeads()), lead]);
+  return lead;
+}
+
 export type LeadPatch = Partial<
   Pick<
     Lead,
-    "status" | "notes" | "opted_out" | "unread" | "last_message_at" | "last_inbound_at" | "phone" | "whatsapp" | "is_mobile"
+        | "status"
+    | "notes"
+    | "opted_out"
+    | "unread"
+    | "last_message_at"
+    | "last_inbound_at"
+    | "phone"
+    | "whatsapp"
+    | "is_mobile"
+    | "deal_value"
+    | "closed_at"
+    | "plano"
+    | "pagamento"
+    | "valor_mensal"
+    | "agente_pausado"
+    | "agente_resumo"
+    | "na_fila_em"
+    | "followups"
+    | "ultimo_followup_em"
   >
 >;
 
@@ -230,7 +285,7 @@ export async function lastMessages(leadIds: string[]): Promise<Map<string, Messa
 export async function addMessage(
   msg: Omit<Message, "id" | "created_at" | "error"> & { error?: string | null },
 ): Promise<Message> {
-  const row = { ...msg, error: msg.error ?? null };
+  const row = { ...msg, error: msg.error ?? null, ia: msg.ia ?? false };
   const db = supabase();
   if (db) {
     const { data, error } = await db.from("messages").insert(row).select().single();
@@ -275,6 +330,43 @@ export async function updateMessageStatus(waMessageId: string, status: MessageSt
   m.status = status;
   m.error = error ?? null;
   await writeJson(MESSAGES_FILE, all);
+}
+
+/** Todas as mensagens desde `sinceIso` (sem o texto), para os gráficos do Início. */
+export async function messagesSince(sinceIso: string): Promise<Pick<Message, "lead_id" | "direction" | "kind" | "created_at">[]> {
+  const db = supabase();
+  if (db) {
+    const { data, error } = await db
+      .from("messages")
+      .select("lead_id, direction, kind, created_at")
+      .gte("created_at", sinceIso)
+      .limit(10000);
+    if (error) throw new Error(error.message);
+    return data as Pick<Message, "lead_id" | "direction" | "kind" | "created_at">[];
+  }
+  return (await readJson<Message>(MESSAGES_FILE)).filter((m) => m.created_at >= sinceIso);
+}
+
+/** Data da primeira abordagem que o número já fez (para o aquecimento). */
+export async function primeiraAbordagem(): Promise<string | null> {
+  const db = supabase();
+  if (db) {
+    const { data, error } = await db
+      .from("messages")
+      .select("created_at")
+      .eq("direction", "out")
+      .eq("kind", "template")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data?.created_at as string | undefined) ?? null;
+  }
+  const datas = (await readJson<Message>(MESSAGES_FILE))
+    .filter((m) => m.direction === "out" && m.kind === "template")
+    .map((m) => m.created_at)
+    .sort();
+  return datas[0] ?? null;
 }
 
 /** Quantas primeiras mensagens (modelos) saíram desde `sinceIso`. Usado no limite diário. */

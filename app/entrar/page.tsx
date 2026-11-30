@@ -21,7 +21,7 @@ export default function Entrar() {
       body: JSON.stringify({ senha }),
     });
     setLoading(false);
-    if (res.ok) router.replace("/buscar");
+    if (res.ok) router.replace("/inicio");
     else setErro(((await res.json()) as { error: string }).error);
   }
 

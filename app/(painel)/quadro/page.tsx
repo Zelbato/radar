@@ -13,9 +13,12 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Loader2, MessageCircle, Phone, Search, Send } from "lucide-react";
+import { Clock, Loader2, MessageCircle, Phone, Repeat, Search, Send, UserPlus } from "lucide-react";
 import { Badge, Button, Notice, PageHeader } from "@/components/ui";
 import { LeadDrawer } from "@/components/LeadDrawer";
+import { NovoCliente } from "@/components/NovoCliente";
+import { QuadroSkeleton } from "@/components/Skeleton";
+import { useConfig } from "@/lib/useConfig";
 import { SITE_INFO, STATUSES, STATUS_INFO, type Lead, type LeadStatus } from "@/lib/types";
 
 const COLUMN_ACCENT: Record<LeadStatus, string> = {
@@ -34,6 +37,36 @@ export interface Uso {
   modo: "meta" | "simulador";
 }
 
+interface Agenda {
+  situacao: "desligado" | "fila_vazia" | "fora_do_horario" | "limite_do_dia" | "aguardando" | "enviando";
+  fila: number;
+  proxima: string | null;
+}
+
+const horaCurta = (iso: string) => {
+  // Os horários do agendamento são de Brasília.
+  const tz = { timeZone: "America/Sao_Paulo" } as const;
+  const d = new Date(iso);
+  const hoje = new Date().toLocaleDateString("pt-BR", tz) === d.toLocaleDateString("pt-BR", tz);
+  const h = d.toLocaleTimeString("pt-BR", { ...tz, hour: "2-digit", minute: "2-digit" });
+  return hoje ? `às ${h}` : `${d.toLocaleDateString("pt-BR", { ...tz, weekday: "short" }).replace(".", "")} às ${h}`;
+};
+
+function textoAgenda(a: Agenda) {
+  switch (a.situacao) {
+    case "desligado":
+      return "Abordagens automáticas desligadas";
+    case "fila_vazia":
+      return "Automático ligado: fila vazia";
+    case "fora_do_horario":
+      return `${a.fila} na fila · volta ${a.proxima ? horaCurta(a.proxima) : "no próximo horário"}`;
+    case "limite_do_dia":
+      return `${a.fila} na fila · limite de hoje atingido`;
+    default:
+      return `${a.fila} na fila · próxima ${a.proxima ? horaCurta(a.proxima) : "agora"}`;
+  }
+}
+
 export interface ResultadoAbordagem {
   enviados: number;
   pulados: { nome: string; motivo: string }[];
@@ -47,6 +80,8 @@ export default function Quadro() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [uso, setUso] = useState<Uso | null>(null);
   const [resultado, setResultado] = useState<ResultadoAbordagem | null>(null);
+  const [agenda, setAgenda] = useState<Agenda | null>(null);
+  const [novoCliente, setNovoCliente] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -65,7 +100,25 @@ export default function Quadro() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d && setUso(d))
       .catch(() => {});
+    fetch("/api/agenda")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setAgenda(d))
+      .catch(() => {});
   }, []);
+
+  /** Coloca ou tira da fila de abordagens automáticas. */
+  const fila = useCallback(
+    async (ids: string[], naFila: boolean) => {
+      setLeads((ls) => ls?.map((l) => (ids.includes(l.id) ? { ...l, na_fila_em: naFila ? new Date().toISOString() : null } : l)) ?? null);
+      await fetch("/api/agenda/fila", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, naFila }),
+      });
+      load();
+    },
+    [load],
+  );
 
   useEffect(() => {
     load();
@@ -91,7 +144,7 @@ export default function Quadro() {
     [load],
   );
 
-  const patch = useCallback(async (id: string, changes: Partial<Pick<Lead, "status" | "notes" | "phone">>) => {
+  const patch = useCallback(async (id: string, changes: Partial<Pick<Lead, "status" | "notes" | "phone" | "deal_value" | "valor_mensal" | "plano" | "pagamento">>) => {
     let previous: Lead[] | null = null;
     setLeads((ls) => {
       previous = ls;
@@ -126,7 +179,10 @@ export default function Quadro() {
     setDragId(null);
     const to = e.over?.id as LeadStatus | undefined;
     const lead = leads?.find((l) => l.id === e.active.id);
-    if (to && lead && lead.status !== to) patch(lead.id, { status: to });
+    if (to && lead && lead.status !== to) {
+      patch(lead.id, { status: to });
+      if (to === "fechado") setOpenId(lead.id); // já abre para você anotar o valor do contrato
+    }
   }
 
   const open = leads?.find((l) => l.id === openId) ?? null;
@@ -143,8 +199,9 @@ export default function Quadro() {
             : "Cada negócio que você adicionar aparece aqui."
         }
       >
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         {!!leads?.length && (
-          <div className="relative w-full sm:w-72">
+          <div className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               value={filter}
@@ -155,6 +212,10 @@ export default function Quadro() {
             />
           </div>
         )}
+          <Button onClick={() => setNovoCliente(true)} className="shrink-0">
+            <UserPlus className="h-4 w-4" /> Adicionar cliente
+          </Button>
+        </div>
       </PageHeader>
 
       {uso && !!leads?.length && (
@@ -163,6 +224,17 @@ export default function Quadro() {
             <Send className="h-4 w-4 text-brand" />
             Hoje: <strong>{uso.usadas}</strong> de {uso.limite} abordagens
           </span>
+          {agenda && (
+            <Link
+              href={agenda.situacao === "desligado" ? "/configuracoes" : "/inicio"}
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 ${
+                agenda.situacao === "desligado" ? "border-line bg-surface text-muted" : "border-brand/30 bg-brand-soft text-brand-strong"
+              }`}
+            >
+              <Clock className="h-4 w-4" />
+              {textoAgenda(agenda)}
+            </Link>
+          )}
           {uso.modo === "simulador" && (
             <span className="rounded-full bg-warn-soft px-3 py-1.5 text-warn">
               Modo simulador: nenhuma mensagem sai de verdade
@@ -204,21 +276,39 @@ export default function Quadro() {
         </div>
       )}
 
-      {leads === null && !error && (
-        <div className="flex items-center gap-2 text-muted">
-          <Loader2 className="h-5 w-5 animate-spin" /> Carregando...
-        </div>
+      {novoCliente && (
+        <NovoCliente
+          onClose={() => setNovoCliente(false)}
+          onCriado={(lead) => {
+            setNovoCliente(false);
+            setLeads((ls) => [...(ls ?? []), lead]);
+            setOpenId(lead.id); // já abre o card para você ver e abordar
+            load();
+          }}
+          onAbrirExistente={(id) => {
+            setNovoCliente(false);
+            setFilter("");
+            setOpenId(id);
+          }}
+        />
       )}
+
+      {leads === null && !error && <QuadroSkeleton />}
 
       {leads?.length === 0 && (
         <div className="mx-auto max-w-md rounded-2xl border border-dashed border-line bg-surface p-10 text-center">
           <p className="text-lg font-semibold">Seu quadro está vazio</p>
-          <p className="mt-1 text-muted">Comece buscando negócios sem site na sua região.</p>
-          <Link href="/buscar">
-            <Button size="lg" className="mt-6">
-              <Search className="h-5 w-5" /> Buscar clientes
+          <p className="mt-1 text-muted">Comece buscando negócios sem site na sua região, ou cadastre alguém que você já conhece.</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <Link href="/buscar">
+              <Button size="lg">
+                <Search className="h-5 w-5" /> Buscar clientes
+              </Button>
+            </Link>
+            <Button size="lg" variant="secondary" onClick={() => setNovoCliente(true)}>
+              <UserPlus className="h-5 w-5" /> Adicionar na mão
             </Button>
-          </Link>
+          </div>
         </div>
       )}
 
@@ -238,6 +328,7 @@ export default function Quadro() {
                 onOpen={setOpenId}
                 dragId={dragId}
                 onAbordarTodos={s === "novo" ? abordar : undefined}
+                onFila={s === "novo" ? fila : undefined}
                 restantes={uso?.restantes ?? 0}
               />
             ))}
@@ -252,12 +343,14 @@ export default function Quadro() {
           onClose={() => setOpenId(null)}
           onStatus={(status) => patch(open.id, { status })}
           onNotes={(notes) => patch(open.id, { notes })}
+          onFechamento={(changes) => patch(open.id, changes)}
           onPhone={async (phone) => {
             await patch(open.id, { phone });
             load(); // recalcula WhatsApp e celular/fixo no servidor
           }}
           onDelete={() => remove(open.id)}
           onAbordar={() => abordar([open.id])}
+          onFila={(v) => fila([open.id], v)}
           restantes={uso?.restantes ?? 0}
         />
       )}
@@ -271,6 +364,7 @@ function Column({
   onOpen,
   dragId,
   onAbordarTodos,
+  onFila,
   restantes,
 }: {
   status: LeadStatus;
@@ -278,6 +372,7 @@ function Column({
   onOpen: (id: string) => void;
   dragId: string | null;
   onAbordarTodos?: (ids: string[]) => Promise<void>;
+  onFila?: (ids: string[], naFila: boolean) => Promise<void>;
   restantes: number;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
@@ -289,11 +384,13 @@ function Column({
     .filter((l) => l.whatsapp && !l.opted_out)
     .sort((a, b) => Number(b.is_mobile) - Number(a.is_mobile));
   const vaiEnviar = Math.min(prontos.length, restantes);
+  const foraDaFila = prontos.filter((l) => !l.na_fila_em);
+  const naFila = prontos.filter((l) => l.na_fila_em);
   return (
     <section
       ref={setNodeRef}
       className={`flex w-72 shrink-0 snap-start flex-col rounded-2xl p-3 transition-colors ${
-        isOver ? "bg-brand-soft ring-2 ring-brand/30" : dragId ? "bg-black/[0.05]" : "bg-black/[0.035]"
+        isOver ? "bg-brand-soft ring-2 ring-brand/40" : dragId ? "bg-[#dcede3]" : "bg-[#e6f1ea]"
       }`}
     >
       <header className="mb-3 px-1">
@@ -337,6 +434,23 @@ function Column({
             )}
           </div>
         )}
+        {onFila && prontos.length > 0 && !confirmar && (
+          <div className="mt-2 flex flex-col gap-1">
+            {foraDaFila.length > 0 && (
+              <Button variant="secondary" className="w-full" onClick={() => onFila(foraDaFila.map((l) => l.id), true)}>
+                <Clock className="h-4 w-4" /> Colocar {foraDaFila.length} na fila automática
+              </Button>
+            )}
+            {naFila.length > 0 && (
+              <button
+                onClick={() => onFila(naFila.map((l) => l.id), false)}
+                className="text-xs text-muted underline hover:text-ink"
+              >
+                Tirar {naFila.length} da fila
+              </button>
+            )}
+          </div>
+        )}
       </header>
       <div className="flex min-h-24 flex-col gap-2">
         {leads.map((l) => (
@@ -370,7 +484,20 @@ function DraggableCard({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
   );
 }
 
+/** "Follow-up em 2 dias", "Follow-up hoje" ou "1 follow-up enviado", para quem foi abordado e não respondeu. */
+function textoFollowup(lead: Lead, ativo: boolean, dias: number, max: number): string | null {
+  if (lead.status !== "abordado" || lead.last_inbound_at || lead.opted_out) return null;
+  const feitos = lead.followups ?? 0;
+  if (!ativo || feitos >= max) return feitos ? `${feitos} follow-up${feitos > 1 ? "s" : ""} enviado${feitos > 1 ? "s" : ""}` : null;
+  const base = lead.ultimo_followup_em ?? lead.last_message_at;
+  if (!base) return null;
+  const falta = Math.ceil((new Date(base).getTime() + dias * 86_400_000 - Date.now()) / 86_400_000);
+  return falta <= 0 ? "Follow-up hoje" : `Follow-up em ${falta} dia${falta > 1 ? "s" : ""}`;
+}
+
 function Card({ lead, overlay }: { lead: Lead; overlay?: boolean }) {
+  const config = useConfig();
+  const followup = textoFollowup(lead, config.followup_ativo, config.followup_dias, config.followup_max);
   return (
     <article
       className={`cursor-grab rounded-xl border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing ${
@@ -393,6 +520,16 @@ function Card({ lead, overlay }: { lead: Lead; overlay?: boolean }) {
         {lead.unread > 0 && (
           <Badge tone="red">
             <MessageCircle className="h-3 w-3" /> Mensagem nova
+          </Badge>
+        )}
+        {lead.na_fila_em && lead.status === "novo" && (
+          <Badge tone="blue">
+            <Clock className="h-3 w-3" /> Na fila
+          </Badge>
+        )}
+        {followup && (
+          <Badge tone="gray">
+            <Repeat className="h-3 w-3" /> {followup}
           </Badge>
         )}
         {lead.opted_out && <Badge tone="red">Não quer contato</Badge>}

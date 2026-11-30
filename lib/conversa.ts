@@ -1,5 +1,6 @@
 import "server-only";
-import { LIMITE_DIARIO, MENSAGEM_OPT_OUT, OPT_OUT_REGEX, textoDoModelo } from "./config";
+import { OPT_OUT_REGEX, preencher } from "./config";
+import { getConfig } from "./settings";
 import {
   addMessage,
   countTemplatesSince,
@@ -7,6 +8,7 @@ import {
   getLead,
   getLeads,
   messageExists,
+  primeiraAbordagem,
   updateLead,
 } from "./store";
 import { sendTemplate, sendText, whatsappMode } from "./whatsapp";
@@ -23,9 +25,28 @@ function inicioDoDia(): string {
   return new Date(`${hoje}T00:00:00-03:00`).toISOString();
 }
 
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Aquecimento de número novo: na 1ª semana até 10 abordagens por dia, na 2ª até 20.
+ * Conta a partir da primeira abordagem que o número fez.
+ */
+export function tetoAquecimento(primeira: string | null): { semana: 1 | 2; teto: number } | null {
+  const dias = primeira ? Math.floor((Date.now() - new Date(primeira).getTime()) / DIA_MS) : 0;
+  if (dias < 7) return { semana: 1, teto: 10 };
+  if (dias < 14) return { semana: 2, teto: 20 };
+  return null;
+}
+
 export async function usoDoDia() {
-  const usadas = await countTemplatesSince(inicioDoDia());
-  return { usadas, limite: LIMITE_DIARIO, restantes: Math.max(0, LIMITE_DIARIO - usadas) };
+  const [usadas, config, primeira] = await Promise.all([
+    countTemplatesSince(inicioDoDia()),
+    getConfig(),
+    primeiraAbordagem(),
+  ]);
+  const aquecimento = config.aquecimento ? tetoAquecimento(primeira) : null;
+  const limite = aquecimento ? Math.min(config.limite_diario, aquecimento.teto) : config.limite_diario;
+  return { usadas, limite, restantes: Math.max(0, limite - usadas), aquecimento };
 }
 
 /** Pode mandar texto livre? Só dentro de 24h da última mensagem do cliente. */
@@ -48,7 +69,7 @@ export interface ResultadoAbordagem {
 
 /** Manda a primeira mensagem (modelo) para os leads escolhidos, respeitando o limite diário. */
 export async function abordar(ids: string[]): Promise<ResultadoAbordagem> {
-  const leads = await getLeads(ids);
+  const [leads, config] = await Promise.all([getLeads(ids), getConfig()]);
   let { restantes } = await usoDoDia();
   let enviados = 0;
   const pulados: ResultadoAbordagem["pulados"] = [];
@@ -70,11 +91,11 @@ export async function abordar(ids: string[]): Promise<ResultadoAbordagem> {
         lead_id: lead.id,
         direction: "out",
         kind: "template",
-        body: textoDoModelo(lead.name),
+        body: preencher(config.texto_modelo, config, lead),
         wa_message_id: waMessageId,
         status: statusInicial(),
       });
-      await updateLead(lead.id, { status: "abordado", last_message_at: now });
+      await updateLead(lead.id, { status: "abordado", last_message_at: now, na_fila_em: null });
       enviados++;
       restantes--;
     } catch (e) {
@@ -103,7 +124,8 @@ export async function responder(leadId: string, body: string): Promise<Message> 
     wa_message_id: waMessageId,
     status: statusInicial(),
   });
-  await updateLead(lead.id, { last_message_at: msg.created_at, unread: 0 });
+  // Você assumiu a conversa: o agente de IA para de responder este cliente (dá para religar na conversa).
+  await updateLead(lead.id, { last_message_at: msg.created_at, unread: 0, agente_pausado: true, agente_resumo: null });
   return msg;
 }
 
@@ -135,12 +157,14 @@ export async function receber(opts: { from?: string; leadId?: string; body: stri
     });
     // Confirma o descadastro (está dentro da janela de 24h, então é grátis).
     try {
-      const { waMessageId } = await sendText(lead.whatsapp!, MENSAGEM_OPT_OUT);
+      const config = await getConfig();
+      const resposta = preencher(config.mensagem_opt_out, config, lead);
+      const { waMessageId } = await sendText(lead.whatsapp!, resposta);
       await addMessage({
         lead_id: lead.id,
         direction: "out",
         kind: "text",
-        body: MENSAGEM_OPT_OUT,
+        body: resposta,
         wa_message_id: waMessageId,
         status: statusInicial(),
       });
