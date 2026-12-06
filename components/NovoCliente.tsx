@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Clock, Loader2, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui";
 import type { Lead, SiteStatus } from "@/lib/types";
+import { NICHOS as TODOS_NICHOS } from "@/lib/nichos";
 
-const NICHOS = ["Pizzaria", "Lanchonete", "Hamburgueria", "Salgados", "Restaurante", "Barbearia"];
+const NICHOS = TODOS_NICHOS.map((n) => n.nome);
 const ORIGENS = ["Indicação", "Instagram", "Passei na frente", "Outro"];
 const SITES: { valor: SiteStatus; label: string }[] = [
   { valor: "sem_site", label: "Não tem site" },

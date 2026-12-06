@@ -32,22 +32,11 @@ import { MapaResultados } from "@/components/MapaResultados";
 import { baixarPlanilha } from "@/lib/exportar";
 import { POTENCIAL_INFO, faixa, notaDoLead } from "@/lib/potencial";
 import { useConfig } from "@/lib/useConfig";
+import { GRUPOS_NICHOS, NICHOS } from "@/lib/nichos";
 import { SITE_INFO, type PlaceResult, type SiteStatus } from "@/lib/types";
 
 type Result = PlaceResult & { niche: string; saved: boolean };
 
-const NICHOS = [
-  { nome: "Pizzaria", emoji: "🍕" },
-  { nome: "Lanchonete", emoji: "🥪" },
-  { nome: "Hamburgueria", emoji: "🍔" },
-  { nome: "Salgados", emoji: "🥟" },
-  { nome: "Restaurante", emoji: "🍽️" },
-  { nome: "Barbearia", emoji: "💈" },
-  { nome: "Açaí", emoji: "🍧" },
-  { nome: "Doceria", emoji: "🧁" },
-  { nome: "Salão de beleza", emoji: "💇" },
-  { nome: "Pet shop", emoji: "🐶" },
-];
 const MAX_NICHOS = 4;
 
 type Tel = "celular" | "fixo" | "sem";
@@ -393,27 +382,36 @@ export default function Buscar() {
             {niches.length}/{MAX_NICHOS} escolhidos
           </span>
         </div>
+        <div className="mb-3 grid gap-3">
+          {GRUPOS_NICHOS.map(({ grupo, nichos }) => (
+            <div key={grupo}>
+              <p className="mb-1.5 text-xs font-bold tracking-wide text-muted uppercase">{grupo}</p>
+              <div className="flex flex-wrap gap-2">
+                {nichos.map(({ nome, emoji }) => {
+                  const ativo = niches.includes(nome);
+                  const cheio = !ativo && niches.length >= MAX_NICHOS;
+                  return (
+                    <button
+                      key={nome}
+                      type="button"
+                      onClick={() => alternarNicho(nome)}
+                      disabled={cheio}
+                      aria-pressed={ativo}
+                      className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors disabled:opacity-40 ${
+                        ativo ? "border-brand bg-brand text-white" : "border-line bg-surface hover:border-brand hover:text-brand"
+                      }`}
+                    >
+                      <span aria-hidden>{emoji}</span>
+                      {nome}
+                      {ativo && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-2">
-          {NICHOS.map(({ nome, emoji }) => {
-            const ativo = niches.includes(nome);
-            const cheio = !ativo && niches.length >= MAX_NICHOS;
-            return (
-              <button
-                key={nome}
-                type="button"
-                onClick={() => alternarNicho(nome)}
-                disabled={cheio}
-                aria-pressed={ativo}
-                className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors disabled:opacity-40 ${
-                  ativo ? "border-brand bg-brand text-white" : "border-line bg-surface hover:border-brand hover:text-brand"
-                }`}
-              >
-                <span aria-hidden>{emoji}</span>
-                {nome}
-                {ativo && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
-              </button>
-            );
-          })}
           {niches
             .filter((n) => !NICHOS.some((x) => x.nome === n))
             .map((n) => (
