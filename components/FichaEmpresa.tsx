@@ -187,9 +187,10 @@ export function FichaEmpresa({
               <Linha
                 icone={<MapPin className="h-4 w-4" />}
                 rotulo="Google Maps"
-                valor="Cadastrado"
+                valor="Abrir"
                 tom="neutro"
-                link={e.maps_url}
+                link={linkMaps(e)}
+                copiar={linkMaps(e)}
               />
             </dl>
             {e.address && <p className="mt-2 text-xs text-muted">{e.address}</p>}
@@ -282,6 +283,7 @@ function Linha({
   tom,
   link,
   pontos,
+  copiar,
 }: {
   icone: React.ReactNode;
   rotulo: string;
@@ -289,6 +291,8 @@ function Linha({
   tom: "bom" | "ruim" | "neutro";
   link?: string | null;
   pontos?: number;
+  /** Texto copiado ao clicar no botão de copiar (ex.: link do Google Maps). */
+  copiar?: string;
 }) {
   // "bom" aqui = bom para você vender (ex.: não ter site).
   const cor = tom === "bom" ? "text-brand-strong" : tom === "ruim" ? "text-danger" : "text-ink";
@@ -305,11 +309,54 @@ function Linha({
           valor
         )}
       </dd>
+      {copiar && <BotaoCopiar texto={copiar} />}
       {pontos !== undefined && (
         <span className="w-10 text-right text-xs text-muted tabular-nums" title="Pontos na nota">
           +{Math.round(pontos)}
         </span>
       )}
     </div>
+  );
+}
+
+/** Link do Google Maps da empresa; sem link salvo, monta uma busca pelo nome e endereço. */
+function linkMaps(e: Empresa): string {
+  return (
+    e.maps_url ??
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${e.name} ${e.address ?? ""}`.trim())}`
+  );
+}
+
+/** Botão pequeno que copia um texto e mostra "Copiado" por 2 segundos. */
+function BotaoCopiar({ texto }: { texto: string }) {
+  const [copiado, setCopiado] = useState(false);
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch {
+      // Navegador sem permissão de área de transferência: copia do jeito antigo.
+      const campo = document.createElement("textarea");
+      campo.value = texto;
+      document.body.appendChild(campo);
+      campo.select();
+      document.execCommand("copy");
+      campo.remove();
+    }
+    setCopiado(true);
+    setTimeout(() => setCopiado(false), 2000);
+  }
+  return (
+    <button
+      type="button"
+      onClick={copiar}
+      title="Copiar link"
+      aria-label={copiado ? "Link copiado" : "Copiar link"}
+      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors ${
+        copiado ? "border-brand bg-brand-soft text-brand-strong" : "border-line text-muted hover:border-black/20 hover:text-ink"
+      }`}
+    >
+      {copiado ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      {copiado ? "Copiado" : "Copiar"}
+    </button>
   );
 }
