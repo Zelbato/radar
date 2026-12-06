@@ -7,6 +7,7 @@ import {
   Bookmark,
   BookmarkPlus,
   Check,
+  ChevronDown,
   Clock,
   Download,
   ExternalLink,
@@ -117,6 +118,8 @@ const gravar = (storage: "local" | "session", chave: string, valor: unknown) => 
 export default function Buscar() {
   // ---------- formulário ----------
   const [niches, setNiches] = useState<string[]>(["Pizzaria"]);
+  // Só uma gaveta de tipos de negócio aberta por vez; todas começam fechadas.
+  const [gavetaAberta, setGavetaAberta] = useState<string | null>(null);
   const [outro, setOutro] = useState("");
   const [city, setCity] = useState("");
   const [bairro, setBairro] = useState("");
@@ -382,34 +385,53 @@ export default function Buscar() {
             {niches.length}/{MAX_NICHOS} escolhidos
           </span>
         </div>
-        <div className="mb-3 grid gap-3">
-          {GRUPOS_NICHOS.map(({ grupo, nichos }) => (
-            <div key={grupo}>
-              <p className="mb-1.5 text-xs font-bold tracking-wide text-muted uppercase">{grupo}</p>
-              <div className="flex flex-wrap gap-2">
-                {nichos.map(({ nome, emoji }) => {
-                  const ativo = niches.includes(nome);
-                  const cheio = !ativo && niches.length >= MAX_NICHOS;
-                  return (
-                    <button
-                      key={nome}
-                      type="button"
-                      onClick={() => alternarNicho(nome)}
-                      disabled={cheio}
-                      aria-pressed={ativo}
-                      className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors disabled:opacity-40 ${
-                        ativo ? "border-brand bg-brand text-white" : "border-line bg-surface hover:border-brand hover:text-brand"
-                      }`}
-                    >
-                      <span aria-hidden>{emoji}</span>
-                      {nome}
-                      {ativo && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
-                    </button>
-                  );
-                })}
+        <div className="mb-3 grid gap-2">
+          {GRUPOS_NICHOS.map(({ grupo, nichos }) => {
+            const aberta = gavetaAberta === grupo;
+            const escolhidos = nichos.filter((n) => niches.includes(n.nome)).length;
+            return (
+              <div key={grupo} className="rounded-xl border border-line">
+                <button
+                  type="button"
+                  onClick={() => setGavetaAberta(aberta ? null : grupo)}
+                  aria-expanded={aberta}
+                  className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold hover:bg-bg/60"
+                >
+                  <span className="flex-1">{grupo}</span>
+                  {escolhidos > 0 && (
+                    <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-strong">
+                      {escolhidos} {escolhidos === 1 ? "escolhido" : "escolhidos"}
+                    </span>
+                  )}
+                  <ChevronDown className={`h-4 w-4 text-muted transition-transform ${aberta ? "rotate-180" : ""}`} />
+                </button>
+                {aberta && (
+                  <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3">
+                    {nichos.map(({ nome, emoji }) => {
+                      const ativo = niches.includes(nome);
+                      const cheio = !ativo && niches.length >= MAX_NICHOS;
+                      return (
+                        <button
+                          key={nome}
+                          type="button"
+                          onClick={() => alternarNicho(nome)}
+                          disabled={cheio}
+                          aria-pressed={ativo}
+                          className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors disabled:opacity-40 ${
+                            ativo ? "border-brand bg-brand text-white" : "border-line bg-surface hover:border-brand hover:text-brand"
+                          }`}
+                        >
+                          <span aria-hidden>{emoji}</span>
+                          {nome}
+                          {ativo && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <div className="flex flex-wrap gap-2">
           {niches

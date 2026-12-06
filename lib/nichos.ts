@@ -22,18 +22,13 @@ export const GRUPOS_NICHOS: { grupo: string; nichos: Nicho[] }[] = [
     ],
   },
   {
-    grupo: "Beleza",
+    grupo: "Beleza e saúde",
     nichos: [
       { nome: "Barbearia", emoji: "💈" },
       { nome: "Salão de beleza", emoji: "💇" },
       { nome: "Clínica de estética", emoji: "✨" },
       { nome: "Manicure", emoji: "💅" },
       { nome: "Estúdio de tatuagem", emoji: "🖋️" },
-    ],
-  },
-  {
-    grupo: "Saúde",
-    nichos: [
       { nome: "Clínica odontológica", emoji: "🦷" },
       { nome: "Fisioterapia", emoji: "🩺" },
       { nome: "Psicólogo", emoji: "🧠" },
